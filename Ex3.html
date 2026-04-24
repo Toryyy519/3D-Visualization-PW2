@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title>3D Visualization - PW2</title>
+    <meta charset="utf-8">
+    <style>
+        body { margin: 0; background-color: #ccc; overflow: hidden; }
+        .lil-gui {z-index: 100;}
+    </style>
+</head>
+<body>
+    <script type="x-shader/x-vertex" id="basicvertexshader">
+        varying vec2 vUv;
+        varying vec3 vColor;
+        varying vec3 vNormal;
+        uniform float scaleElevation; 
+        uniform sampler2D tex;
+        uniform int mode;
+        uniform vec2 ugrid;
+
+        vec3 rgb2hsv(vec3 c){
+            float R = c.r;
+            float G = c.g;
+            float B = c.b;
+            float Cmax = max(R, max(G, B));
+            float Cmin = min(R, min(G, B));
+            float delta = Cmax - Cmin;
+            float V = Cmax;
+            float S = 0.0;
+            if(Cmax > 0.0){
+                S = delta/Cmax;
+            }
+            float H = 0.0;
+
+            if(delta > 0.0){
+                if(Cmax == R){
+                    H = mod(60.0 * (G - B)/delta, 360.0); 
+                } else if(Cmax == G){
+                    H = 60.0 * ((B - R)/delta + 2.0);
+                } else if(Cmax == B){
+                    H = 60.0 * ((R - G)/delta + 4.0);
+                }
+            }
+            H/=360.0;
+
+            return vec3(H, S, V);
+        }
+        vec3 rgb2ciexyz(vec3 c){
+            vec3 linearRGB;
+
+            linearRGB.r = (c.r > 0.04045) ? pow((c.r + 0.055)/1.055, 2.4): c.r/12.92;
+            linearRGB.g = (c.g > 0.04045) ? pow((c.g + 0.055)/1.055, 2.4): c.g/12.92;
+            linearRGB.b = (c.b > 0.04045) ? pow((c.b + 0.055)/1.055, 2.4): c.b/12.92;
+           
+            mat3 m = mat3(
+                0.4124564, 0.2126729, 0.0193339,
+                0.3575761, 0.7151522, 0.1191920,
+                0.1804375, 0.0721750, 0.9503041
+            );
+            return m * linearRGB;
+        }
+        vec3 ciexyz2ciexyY(vec3 c){
+            vec3 xyz = rgb2ciexyz(c);
+
+            float x = xyz.x / (xyz.x + xyz.y + xyz.z);
+            float y = xyz.y / (xyz.x + xyz.y + xyz.z);
+            float Y = xyz.y;
+
+            return vec3(x, y, Y);
+        }
+        vec3 ciexyz2cielab(vec3 c){
+            vec3 xyz = rgb2ciexyz(c);
+
+            float fx = ((xyz.x/0.95047) > pow(6.0/29.0, 3.0)) ? pow(xyz.x/0.95047, 1.0/3.0) : ((xyz.x/0.95047)/(3.0 * pow(6.0/29.0, 2.0)) + 4.0/29.0);
+            float fy = ((xyz.y/1.00000) > pow(6.0/29.0, 3.0)) ? pow(xyz.y/1.00000, 1.0/3.0) : ((xyz.y/1.00000)/(3.0 * pow(6.0/29.0, 2.0)) + 4.0/29.0);
+            float fz = ((xyz.z/1.08883) > pow(6.0/29.0, 3.0)) ? pow(xyz.z/1.08883, 1.0/3.0) : ((xyz.z/1.08883)/(3.0 * pow(6.0/29.0, 2.0)) + 4.0/29.0);
+
+            float L = 116.0 * fy - 16.0;
+            float a = 500.0 * (fx - fy);
+            float b = 200.0 * (fy - fz);
+            
+            return vec3(L, a, b);
+        }
+        vec3 cielab2cielch(vec3 c){
+            vec3 Lab = ciexyz2cielab(c);
+            float C = pow(pow(Lab.y, 2.0) + pow(Lab.z, 2.0), 0.5);
+            float H = atan(Lab.z, Lab.y);
+            
+            return vec3(Lab.x, C, H);
+        }
+
+        void main() {
+            vUv = uv;
+            vec3 color = texture2D(tex, vUv).rgb;
+            vColor = color;          
+            vec3 finalPos = position;
+            vNormal = vec3(0.0, 0.0, 1.0);
+            
+            if(mode == 1) {
+                finalPos.x = (color.r - 0.5) * 5.0;
+                finalPos.y = (color.g - 0.5) * 5.0;
+                finalPos.z = color.b * 5.0;
+            } 
+            else if(mode == 2){
+                vec3 hsv = rgb2hsv(color);
+                float angle = hsv.x * 6.283185;
+                float radius = hsv.y * 2.5;
+
+                finalPos.x = cos(angle) * radius;
+                finalPos.y = sin(angle) * radius;
+                finalPos.z = hsv.z * 5.0;
+            }
+            else if(mode == 3){
+                vec3 xyz = rgb2ciexyz(color);
+
+                finalPos.x = (xyz.x - 0.5) * 5.0;
+                finalPos.y = (xyz.y - 0.5) * 5.0;
+                finalPos.z = xyz.z * 5.0;
+            }
+            else if(mode == 4){
+                vec3 xyY = ciexyz2ciexyY(color);
+
+                finalPos.x = (xyY.x - 0.31) * 15.0;
+                finalPos.y = (xyY.y - 0.33) * 15.0;
+                finalPos.z = xyY.z * 5.0;
+            }
+            else if (mode == 5){
+                vec3 lab = ciexyz2cielab(color);
+
+                finalPos.x = lab.y * 0.05;
+                finalPos.y = lab.z * 0.05;
+                finalPos.z = lab.x * 0.05;
+            }
+            else if (mode == 6){
+                vec3 lch = cielab2cielch(color);
+
+                float angle = lch.z;
+                float radius = lch.y * 0.05;
+
+                finalPos.x = cos(angle) * radius;
+                finalPos.y = sin(angle) * radius;
+                finalPos.z = lch.x * 0.05;
+            }
+            else if(mode == 7) {
+                vec2 e = vec2(1.0) / (ugrid - 1.0);
+
+                float h  = length(color);
+                float hL = length(texture2D(tex, vUv + vec2(-e.x, 0.0)).rgb); 
+                float hR = length(texture2D(tex, vUv + vec2(e.x, 0.0)).rgb); 
+                float hD = length(texture2D(tex, vUv + vec2(0.0, -e.y)).rgb); 
+                float hU = length(texture2D(tex, vUv + vec2(0.0, e.y)).rgb);
+                
+                float dh_du = (hR - hL)/(2.0 * e.x) * scaleElevation;
+                float dh_dv = (hU - hD)/(2.0 * e.y) * scaleElevation;
+                vNormal = normalize(vec3(-dh_du, -dh_dv, 1.0));
+                
+                finalPos.z += h * scaleElevation;
+            }
+            else {
+                finalPos = position;
+            }
+            gl_Position = projectionMatrix * modelViewMatrix * vec4(finalPos, 1.0);
+            gl_PointSize = 2.0;
+        }
+    </script>
+
+    <script type="x-shader/x-fragment" id="basicfragmentshader">
+        varying vec2 vUv;
+        varying vec3 vColor;
+        varying vec3 vNormal;
+        uniform sampler2D tex;
+        uniform int mode;
+
+        void main() {
+            if(mode == 7) {
+                vec3 lightDir = normalize(vec3(1.0, 1.0, 1.0));
+                vec3 N = normalize(vNormal);
+                float k_d = 0.8; 
+                float k_a = 0.2;
+                float diff = max(dot(N, lightDir), 0.0);
+                vec3 lighting = vColor * (k_d * diff + k_a);
+                
+                gl_FragColor = vec4(lighting, 1.0);
+            } else {
+                float dist = distance(gl_PointCoord, vec2(0.5));
+                if (dist > 0.5) discard;
+                gl_FragColor = vec4(vColor, 1.0);
+            }
+        }
+    </script>
+
+    <script async src="https://unpkg.com/es-module-shims@1.3.6/dist/es-module-shims.js"></script>
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://esm.sh/three@0.170.0",
+                "three/addons/": "https://esm.sh/three@0.170.0/examples/jsm/",
+                "InteractiveGroup": "https://esm.sh/three@0.170.0/examples/jsm/interactive/InteractiveGroup.js",
+                "HTMLMesh": "https://esm.sh/three@0.170.0/examples/jsm/interactive/HTMLMesh.js"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+        import { BoxLineGeometry } from 'three/addons/geometries/BoxLineGeometry.js';
+        import { GUI } from "three/addons/libs/lil-gui.module.min.js";
+        import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
+        import { VRButton } from 'three/addons/webxr/VRButton.js';
+        import { InteractiveGroup } from 'InteractiveGroup';
+        import { HTMLMesh } from 'HTMLMesh';
+
+        let camera, controls, scene, renderer;
+        let video, videoTexture, shaderMaterial;
+        let meshMap, pointCloud;
+        let labelRender, labelX, labelY, labelZ;
+        let vrGroup;
+
+        init();
+
+        function init() {
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0xffffff);
+
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 100);
+            camera.position.set(5, 5, 5);
+            camera.up.set(0, 0, 1);
+
+            vrGroup = new THREE.Group();
+            vrGroup.position.set(0, 1, -2);
+            scene.add(vrGroup);
+
+            const light = new THREE.DirectionalLight(0xffffff, 1);
+            light.position.set(10, 10, 10);
+            scene.add(light);
+
+            const room = new THREE.LineSegments(
+                new BoxLineGeometry(20, 20, 10, 20, 20, 10),
+                new THREE.LineBasicMaterial({ color: 0x888888 })
+            );
+            scene.add(room);
+
+            var geometry = new THREE.BoxGeometry( 5, 5, .5, 10, 10, 2 );
+            var material = new THREE.MeshStandardMaterial( { roughness: 1.0, metalness: 0.0 } );
+            var base = new THREE.Mesh( geometry, material );
+            base.position.z = -1.5;
+            vrGroup.add(base);
+
+            const axesHelper = new THREE.AxesHelper(5);
+            vrGroup.add(axesHelper);
+
+            video = document.createElement('video');
+            video.src = 'video.mp4';
+            video.muted = true;
+            video.loop = true;
+            video.playsInline = true;
+            video.autoplay = true;   
+
+            video.onloadeddata = function () {
+                video.play();
+                videoTexture = new THREE.VideoTexture(video);
+
+                const discret = 4;
+                const gridW = Math.floor(video.videoWidth / discret);
+                const gridH = Math.floor(video.videoHeight / discret);
+                const factor = video.videoHeight / video.videoWidth;
+
+                shaderMaterial = new THREE.ShaderMaterial({
+                    vertexShader: document.querySelector('#basicvertexshader').textContent.trim(),
+                    fragmentShader: document.querySelector('#basicfragmentshader').textContent.trim(),
+                    uniforms: {
+                        scaleElevation: { value: 0.75 },
+                        tex: { value: videoTexture },
+                        mode: { value: 7 },
+                        ugrid: {value: new THREE.Vector2(gridW, gridH)}
+                    },
+                    side: THREE.DoubleSide
+                });     
+                const planeGeometry = new THREE.PlaneGeometry(4, 4 * factor, gridW, gridH);
+
+                var basicMaterial = new THREE.MeshBasicMaterial ( { map: videoTexture } );
+                var plane = new THREE.Mesh( planeGeometry, basicMaterial);
+                plane.material.side = THREE.DoubleSide;
+                plane.position.z = -0.1;
+                plane.rotation.z = Math.PI;
+                vrGroup.add(plane);
+
+                meshMap = new THREE.Mesh(planeGeometry, shaderMaterial);
+                meshMap.rotation.z = Math.PI;
+                vrGroup.add(meshMap);
+
+                pointCloud = new THREE.Points(planeGeometry, shaderMaterial);
+                pointCloud.rotation.z = Math.PI;
+                pointCloud.visible = false;
+                vrGroup.add(pointCloud);
+
+                setupGUI();
+            };
+            video.load();
+
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.xr.enabled = true;
+            document.body.appendChild(renderer.domElement);
+            document.body.appendChild(VRButton.createButton(renderer));
+
+            controls = new OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+
+            labelRender = new CSS2DRenderer();
+            labelRender.setSize(window.innerWidth, window.innerHeight);
+            labelRender.domElement.style.position = 'absolute';
+            labelRender.domElement.style.top = '0px';
+            labelRender.domElement.style.pointerEvents = 'none';
+            document.body.appendChild(labelRender.domElement);
+
+            const createLabel = (text) =>{
+                const div = document.createElement('div');
+                div.className = 'label';
+                div.style.color = '#696969';
+                div.style.fontSize = '16px';
+                div.textContent = text;
+                return new CSS2DObject(div);
+            }
+
+            labelX = createLabel('U');
+            labelY = createLabel('V');
+            labelZ = createLabel('Height');
+
+            labelX.position.set(5, 0, 0);
+            labelY.position.set(0, 5, 0);
+            labelZ.position.set(0, 0, 5);
+
+            vrGroup.add(labelX, labelY, labelZ);
+
+            renderer.setAnimationLoop(animate);
+            window.addEventListener('resize', onWindowResize, false);
+        }
+
+        function updateLabels(mode) {
+            switch(mode) {
+                case 1: 
+                    labelX.element.textContent = 'R';
+                    labelY.element.textContent = 'G';
+                    labelZ.element.textContent = 'B';
+                    break;
+                case 2: 
+                    labelX.element.textContent = 'S·cos(H)';
+                    labelY.element.textContent = 'S·sin(H)';
+                    labelZ.element.textContent = 'V';
+                    break;
+                case 3:
+                    labelX.element.textContent = 'X';
+                    labelY.element.textContent = 'Y';
+                    labelZ.element.textContent = 'Z';
+                    break;
+                case 4: 
+                    labelX.element.textContent = 'x';
+                    labelY.element.textContent = 'y';
+                    labelZ.element.textContent = 'Y';
+                    break;
+                case 5:
+                    labelX.element.textContent = 'a*';
+                    labelY.element.textContent = 'b*';
+                    labelZ.element.textContent = 'L*';
+                    break;
+                case 6: 
+                    labelX.element.textContent = 'C*·cos(h)';
+                    labelY.element.textContent = 'C*·sin(h)';
+                    labelZ.element.textContent = 'L*';
+                    break;
+                case 7: 
+                    labelX.element.textContent = 'U';
+                    labelY.element.textContent = 'V';
+                    labelZ.element.textContent = 'Height';
+                    break;
+            }
+        }
+
+        function setupGUI() {
+            const gui = new GUI();
+            const settings = {
+                displayMode: 'Elevation Map',
+                elevation: 0.75 
+            };
+            const modeMap = {
+                'RGB Cloud': 1,
+                'HSV Cloud': 2,
+                'CIEXYZ': 3,
+                'CIExyY': 4,
+                'CIELab': 5,
+                'CIELCH': 6,
+                'Elevation Map': 7
+            };
+            const group = new InteractiveGroup(renderer, camera);
+            scene.add(group);
+
+            const mesh = new HTMLMesh(gui.domElement);
+            mesh.position.set(-1.5, 1.5, -2); 
+            mesh.rotation.y = Math.PI / 4;   
+            mesh.scale.setScalar(2);       
+            group.add(mesh);
+
+            gui.add(settings, 'displayMode', Object.keys(modeMap)).onChange(value => {
+                const selectedMode = modeMap[value];
+                shaderMaterial.uniforms.mode.value = selectedMode;
+                updateLabels(selectedMode);
+                if(selectedMode === 7) {
+                    meshMap.visible = true;
+                    pointCloud.visible = false;
+                } else {
+                    meshMap.visible = false;
+                    pointCloud.visible = true;
+                }
+            });
+            updateLabels(7);
+            gui.add(settings, 'elevation', 0, 3).onChange(v => {
+                shaderMaterial.uniforms.scaleElevation.value = v;
+            });
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            labelRender.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            controls.update();
+            renderer.render(scene, camera);
+            if (!renderer.xr.isPresenting) {
+                labelRender.render(scene, camera);
+            }
+        }
+    </script>
+</body>
+</html>
